@@ -38,7 +38,7 @@ def polynomial_approximant(X, y, order, bias = True):
     ----------
     X : array-like, shape (n_features, n_samples)
         Input data.
-    y : array-like, shape (n_samples,)
+    y : array-like, shape (n_samples,) or (n_samples, 1)
         Target values.
     order : int
         Order of the polynomial.
@@ -46,12 +46,13 @@ def polynomial_approximant(X, y, order, bias = True):
         If True, include a bias term (intercept) in the polynomial features. Default is True.
     Returns
     -------
-    b : array-like, shape (n_features,)
+    b : array-like, shape (num_unknowns, 1)
         Coefficients of the polynomial approximant.
     """
     polyFeatures = PolynomialFeatures(order, include_bias = False)
     XX_p  = polyFeatures.fit_transform(X.T)
-    b = np.linalg.pinv(XX_p)@y
+    y2 = y.reshape(-1, 1) if y.ndim == 1 else y
+    b = np.linalg.pinv(XX_p) @ y2
     return b
 
 def linear_error_function_scalar(y, coeffs, XX_p, XX_q):
@@ -59,7 +60,7 @@ def linear_error_function_scalar(y, coeffs, XX_p, XX_q):
     Compute the linearized error function for a scalar output.
     Parameters
     ----------
-    y : array-like, shape (n_samples,)
+    y : array-like, shape (n_samples, 1)
         Target values.
     coeffs : array-like, shape (num_unknowns_numerator*n_features + num_unknowns_denominator,)
         Coefficients of the numerator and denominator polynomials arranged into a vector.
@@ -76,9 +77,10 @@ def linear_error_function_scalar(y, coeffs, XX_p, XX_q):
     """
     num_unknowns_numerator = XX_p.shape[1]
     num_unknowns_denominator = XX_q.shape[1]
+    y2 = y.reshape(-1, 1) if y.ndim == 1 else y
     b = coeffs[:num_unknowns_denominator]
-    A = coeffs[num_unknowns_denominator:].reshape((num_unknowns_numerator, y.shape[1]))
-    error = XX_p @ A - (XX_q@b).reshape(-1,1)*y
+    A = coeffs[num_unknowns_denominator:].reshape((num_unknowns_numerator, y2.shape[1]))
+    error = XX_p @ A - (XX_q @ b).reshape(-1, 1) * y2
     return np.linalg.norm(error.ravel())**2
 
 
@@ -105,9 +107,10 @@ def nonlinear_error_function_scalar(y, coeffs, XX_p, XX_q):
     """
     num_unknowns_numerator = XX_p.shape[1]
     num_unknowns_denominator = XX_q.shape[1]
+    y2 = y.reshape(-1, 1) if y.ndim == 1 else y
     b = coeffs[:num_unknowns_denominator]
-    A = coeffs[num_unknowns_denominator:].reshape((num_unknowns_numerator, y.shape[1]))
-    error = (XX_p @ A) / (XX_q@b).reshape(-1,1) -y
+    A = coeffs[num_unknowns_denominator:].reshape((num_unknowns_numerator, y2.shape[1]))
+    error = (XX_p @ A) / (XX_q@b).reshape(-1,1) - y2
     return np.linalg.norm(error.ravel())**2
 
 def unpack_coeffs(coeffs, num_unknowns_numerator, num_unknowns_denominator, n_features):
@@ -177,14 +180,15 @@ def rational_approximant(X, y, order_num, order_denom, loss_type = 'linear',
     num_unknowns_numerator = XX_p.shape[1]
     num_unknowns_denominator = XX_q.shape[1]
     num_features = X.shape[0]
+    y2 = y.reshape(-1, 1) if y.ndim == 1 else y
     if init_coeffs is None:
-        a_poly = polynomial_approximant(X, y.T, order_num)
+        a_poly = polynomial_approximant(X, y2, order_num)
         b0 = np.zeros(num_unknowns_denominator)
         init_coeffs = np.concatenate((b0, a_poly.ravel()))
     if loss_type == 'nonlinear':
-        to_minimize = lambda x : nonlinear_error_function_scalar(y.T, x, XX_p, XX_q)
+        to_minimize = lambda x : nonlinear_error_function_scalar(y2, x, XX_p, XX_q)
     if loss_type == 'linear':
-        to_minimize = lambda x : linear_error_function_scalar(y.T, x, XX_p, XX_q)
+        to_minimize = lambda x : linear_error_function_scalar(y2, x, XX_p, XX_q)
     if constrained:
         num_constr_points = XX_p.shape[0]
         num_unknowns_denominator = XX_q.shape[1]
